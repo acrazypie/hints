@@ -5,7 +5,6 @@ Last.fm for artists similar to your favourites, and gives you suggestions, playl
 exports. It works in a terminal app first. A small web app is optional.
 
 [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/egenesio)
-[![egenesio.com](https://img.shields.io/badge/egenesio.com-Visit%20my%20site-1f1d1a?style=for-the-badge)](https://egenesio.com)
 
 ## Quick start
 
