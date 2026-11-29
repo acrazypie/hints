@@ -44,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hints", description="hints: music recommendations from the files you own."
     )
     parser.add_argument(
-        "--db", metavar="PATH", help="SQLite database (default: $DATABASE_PATH or /data/app.db)"
+        "--db", metavar="PATH", help="SQLite database (default: $DATABASE_PATH, then the saved setting, then ~/.local/share/hints/hints.db)"
     )
     sub = parser.add_subparsers(dest="command")  # no command: open the app
 
