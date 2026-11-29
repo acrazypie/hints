@@ -41,7 +41,7 @@ def print_table(headers: list[str], rows: list[list[str]]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="hints", description="Music discovery: scan tags, get recommendations."
+        prog="hints", description="hints: music recommendations from the files you own."
     )
     parser.add_argument(
         "--db", metavar="PATH", help="SQLite database (default: $DATABASE_PATH or /data/app.db)"

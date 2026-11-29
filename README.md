@@ -1,4 +1,4 @@
-# Music Discovery
+# hints
 
 Recommends artists you don't have yet, based on the music files you own. It reads tags
 from your folder, asks Last.fm for similar artists, and ranks them. Everything can be

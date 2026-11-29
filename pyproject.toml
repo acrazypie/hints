@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hints"
 version = "0.1.0"
-description = "Music discovery from your local files, with Last.fm similar artists"
+description = "hints: music recommendations from the files you own, with Last.fm similar artists"
 requires-python = ">=3.12"
 dependencies = [
     "requests>=2.31",

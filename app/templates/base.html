@@ -3,20 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Music Discovery{% endblock %}</title>
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}hints{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header class="top">
-    <a href="{{ url_for('main.index') }}" class="brand">Music Discovery</a>
-    <nav>
-      <a href="{{ url_for('main.index') }}">Recommendations</a>
-      <a href="{{ url_for('main.upload_page') }}">Upload profile</a>
-    </nav>
+  <header class="site-header">
+    <div class="wrap bar">
+      <a href="{{ url_for('main.index') }}" class="wordmark" aria-label="hints home">
+        <span class="mark" aria-hidden="true"></span>hints
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="{{ url_for('main.index') }}"{% if request.endpoint == 'main.index' %} aria-current="page"{% endif %}>Recommendations</a>
+        <a href="{{ url_for('main.upload_page') }}"{% if request.endpoint == 'main.upload_page' %} aria-current="page"{% endif %}>Upload profile</a>
+      </nav>
+    </div>
   </header>
-  <main>
+  <main class="wrap">
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer">
+    <div class="wrap">Your music stays on your computer. Only artist names go to Last.fm.</div>
+  </footer>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

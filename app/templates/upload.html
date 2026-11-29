@@ -1,13 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Upload profile · Music Discovery{% endblock %}
+{% block title %}Upload profile · hints{% endblock %}
 {% block content %}
-<h1>Upload profile.json</h1>
-<p>Create the file with <code>hints scan ~/Music</code>, then upload it here.
-Uploading replaces the current library.</p>
+<section class="page-head">
+  <p class="eyebrow">Your library</p>
+  <h1>Upload your profile</h1>
+  <p class="lede">hints reads the tags of your music files on your computer and saves a small summary, <code>profile.json</code>. Upload that file here. It never contains your music.</p>
+</section>
 
-<form id="upload-form" enctype="multipart/form-data">
-  <input type="file" name="file" accept=".json,application/json" required>
-  <button type="submit">Upload</button>
+<ol class="steps">
+  <li><strong>Make the file.</strong> In a terminal: <code>hints scan ~/Music</code> (use your own music folder).</li>
+  <li><strong>Upload it below.</strong> This replaces your current library.</li>
+  <li><strong>Refresh</strong> on the recommendations page.</li>
+</ol>
+
+<form id="upload-form" class="card upload" enctype="multipart/form-data">
+  <label class="file-drop">
+    <span class="file-drop-title">Choose profile.json</span>
+    <span class="file-drop-hint">A file named profile.json from hints scan</span>
+    <input type="file" name="file" accept=".json,application/json" required>
+  </label>
+  <button type="submit" class="btn btn-primary">Upload</button>
 </form>
-<p id="status" role="status"></p>
+<p id="status" class="status" role="status"></p>
 {% endblock %}

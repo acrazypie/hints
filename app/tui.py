@@ -77,7 +77,7 @@ class SetupScreen(Screen):
 
 
 class MusicApp(App):
-    TITLE = "Music Discovery"
+    TITLE = "hints"
     CSS = """
     Horizontal.row { height: auto; padding: 1 1 0 1; }
     Input { width: 1fr; }
@@ -88,6 +88,7 @@ class MusicApp(App):
         ("r", "refresh", "Refresh"),
         ("l", "feedback('liked')", "Like"),
         ("d", "feedback('dismissed')", "Dismiss"),
+        ("t", "change_theme", "Theme"),
         ("q", "quit", "Quit"),
     ]
 
@@ -116,6 +117,9 @@ class MusicApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
+        saved_theme = settings.load_settings().get("theme")
+        if saved_theme in self.available_themes:
+            self.theme = saved_theme  # watch_theme saves it again, which is harmless
         self.query_one("#recs-table", DataTable).add_columns("ID", "Artist", "Score", "Because you have")
         self.query_one("#library-table", DataTable).add_columns("Artist", "Tracks", "Albums", "Genres")
         self._reload()
@@ -125,6 +129,11 @@ class MusicApp(App):
             self._log("No Last.fm key yet: refresh is off. Run `hints setup` to add one.")
         else:
             self._log(f"Database: {self.cfg.database_path}")
+
+    def watch_theme(self, theme_name: str) -> None:
+        """Remember the theme whenever it changes (Ctrl+P, then "Change theme")."""
+        if theme_name in self.available_themes:
+            settings.save_settings({"theme": theme_name})
 
     def _after_setup(self, saved: bool) -> None:
         self.cfg = load_config()

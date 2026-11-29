@@ -68,5 +68,5 @@ def test_html_pages_render(make_client, profile):
     client.post("/api/recommendations/refresh")
     page = client.get("/")
     assert page.status_code == 200
-    assert b"because you have" in page.data
+    assert b"Because you have" in page.data
     assert client.get("/upload").status_code == 200

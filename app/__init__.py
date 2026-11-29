@@ -1,4 +1,4 @@
-"""Music discovery app.
+"""hints: music recommendations from the files you own.
 
 The core modules (config, db, lastfm, recommender, service, scanner) do not import
 Flask, so the CLI and terminal UI work without it. Flask is only imported by

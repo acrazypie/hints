@@ -1,33 +1,47 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="toolbar">
-  <button id="refresh" type="button"{% if not has_key %} disabled{% endif %}>Refresh recommendations</button>
-  <span id="status" role="status"></span>
+<section class="page-head">
+  <p class="eyebrow">Recommendations</p>
+  <h1>Artists you might like</h1>
+  <p class="lede">Based on the music you own. Tell hints what you think and it adjusts the next time you refresh.</p>
+</section>
+
+<section class="toolbar" aria-label="Actions">
+  <button id="refresh" class="btn btn-primary" type="button"{% if not has_key %} disabled{% endif %}>Refresh recommendations</button>
+  <span id="status" class="status" role="status"></span>
 </section>
 
 {% if not has_key %}
-  <p class="warn">LASTFM_API_KEY is not set, so refresh is disabled.</p>
+  <p class="notice notice-warn">No Last.fm key yet, so refresh is off. Run <code>hints setup</code> to add one.</p>
 {% endif %}
 
 {% if recs %}
-<ul class="recs">
+<ol class="recs">
   {% for r in recs %}
   <li class="rec" data-id="{{ r.id }}">
-    <div class="info">
-      <strong>{{ r.name }}</strong>
-      <span class="score">{{ "%.2f"|format(r.score) }}</span>
+    <div class="rec-main">
+      <h2 class="rec-name">{{ r.name }}</h2>
+      <div class="rec-meter" title="Match score {{ '%.2f'|format(r.score) }}" aria-label="Match score {{ '%.2f'|format(r.score) }}">
+        <span style="width: {{ [((r.score / (recs[0].score or 1)) * 100)|round|int, 8]|max }}%"></span>
+      </div>
       {% if r.reasons %}
-      <p class="because">because you have {{ r.reasons[:5]|join(", ") }}</p>
+      <p class="rec-because">Because you have
+        {% for reason in r.reasons[:4] %}<span class="chip">{{ reason }}</span>{% endfor %}
+      </p>
       {% endif %}
     </div>
-    <div class="actions">
-      <button type="button" data-action="like" data-id="{{ r.id }}">Like</button>
-      <button type="button" data-action="dismiss" data-id="{{ r.id }}">Dismiss</button>
+    <div class="rec-actions">
+      <button class="btn btn-primary" type="button" data-action="like" data-id="{{ r.id }}">Like</button>
+      <button class="btn" type="button" data-action="dismiss" data-id="{{ r.id }}" title="Hide this artist">Hide</button>
     </div>
   </li>
   {% endfor %}
-</ul>
+</ol>
 {% else %}
-  <p>No recommendations yet. <a href="{{ url_for('main.upload_page') }}">Upload a profile.json</a>, then press refresh.</p>
+  <div class="empty">
+    <p class="empty-title">Nothing to show yet</p>
+    <p>Upload a <code>profile.json</code> from <code>hints scan</code>, then press <strong>Refresh recommendations</strong>.</p>
+    <a class="btn btn-primary" href="{{ url_for('main.upload_page') }}">Upload profile</a>
+  </div>
 {% endif %}
 {% endblock %}
