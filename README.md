@@ -4,7 +4,34 @@ Recommends artists you don't have yet, based on the music files you own. It read
 from your folder, asks Last.fm for similar artists, and ranks them. Everything can be
 used from the terminal. The Flask web app is optional.
 
-## Setup
+## Quick start (no technical knowledge needed)
+
+1. Install [Python 3.12 or newer](https://www.python.org/downloads/).
+2. Download this folder and open a terminal in it.
+3. Run the installer:
+
+   ```bash
+   ./install.sh
+   ```
+
+4. Open a **new** terminal and run:
+
+   ```bash
+   hints
+   ```
+
+The first time, hints asks for two things:
+
+- **Your music folder**, for example `~/Music`.
+- **A free Last.fm key**, which powers the recommendations. The screen shows the steps:
+  go to <https://www.last.fm/api/account/create>, fill in the short form (name it
+  `hints`, leave the callback URL and homepage empty) and copy the 32-character key.
+  The key is not a password.
+
+You can change these any time with `hints setup`. Settings are kept in
+`~/.config/hints/settings.json`, readable only by you.
+
+## Setup (for developers)
 
 Requires Python 3.12 or newer.
 

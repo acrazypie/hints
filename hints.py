@@ -46,10 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--db", metavar="PATH", help="SQLite database (default: $DATABASE_PATH or /data/app.db)"
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")  # no command: open the app
 
     p = sub.add_parser("scan", help="scan a music folder and write profile.json")
-    p.add_argument("folder", help="music folder to scan (searched recursively)")
+    p.add_argument("folder", nargs="?", help="music folder (default: the one set in `hints setup`)")
     p.add_argument("-o", "--output", default="profile.json", help="profile file to write")
     p.add_argument("--no-import", action="store_true", help="do not load the result into the database")
 
@@ -95,12 +95,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
 
-    sub.add_parser("ui", help="open the terminal GUI")
+    sub.add_parser("ui", help="open the terminal app (the default)")
+    sub.add_parser("setup", help="set your music folder and Last.fm key")
     return parser
 
 
 def cmd_scan(args, cfg) -> None:
-    root = Path(args.folder).expanduser()
+    folder = args.folder or cfg.music_folder
+    if not folder:
+        raise ValueError("no music folder: pass one, or run `hints setup` to save it")
+    root = Path(folder).expanduser()
     if not root.is_dir():
         raise ValueError(f"not a folder: {root}")
     print(f"Scanning {root} ...")
@@ -217,6 +221,12 @@ def cmd_ui(args, cfg) -> None:
     run_ui(cfg)
 
 
+def cmd_setup(args, cfg) -> None:
+    from app.tui import run_ui
+
+    run_ui(cfg, force_setup=True)
+
+
 COMMANDS = {
     "scan": cmd_scan,
     "import": cmd_import,
@@ -228,6 +238,7 @@ COMMANDS = {
     "playlist": cmd_playlist,
     "serve": cmd_serve,
     "ui": cmd_ui,
+    "setup": cmd_setup,
 }
 
 
@@ -235,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = load_config(database_path=args.db)
     try:
-        COMMANDS[args.command](args, cfg)
+        COMMANDS[args.command or "ui"](args, cfg)
     except (service.ServiceError, ValueError, OSError, sqlite3.Error) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

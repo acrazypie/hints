@@ -6,12 +6,74 @@ from pathlib import Path
 
 from textual import on, work
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal
+from textual.containers import Horizontal, VerticalScroll
+from textual.screen import Screen
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static, TabbedContent, TabPane
 
-from . import db, scanner, service
-from .config import Config
+from . import db, scanner, service, settings
+from .config import Config, load_config
 from .lastfm import LastFMClient
+
+LASTFM_HELP = """[b]2. A free Last.fm key[/b] (needed for recommendations, not for scanning)
+  a) Open [link="https://www.last.fm/api/account/create"]https://www.last.fm/api/account/create[/link] and sign in or make a free account.
+  b) Application name: hints
+  c) Application description: Personal music recommendations
+  d) Leave the callback URL and application homepage empty. Enter your email.
+  e) Submit. The next page shows your 32-character API key. Copy it and paste it below.
+  The key is not a password. It gives no access to your Last.fm account."""
+
+
+class SetupScreen(Screen):
+    """First-run setup: the music folder and the Last.fm key. Saved to the user's settings file."""
+
+    BINDINGS = [("escape", "skip", "Skip for now")]
+
+    def __init__(self, folder: str, api_key: str) -> None:
+        super().__init__()
+        self._folder = folder
+        self._key = api_key
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with VerticalScroll(id="setup"):
+            yield Static("[b]Welcome to hints[/b]", classes="setup-title")
+            yield Static("Two quick steps. You can change these any time with: hints setup")
+            yield Static(
+                "[b]1. Your music folder[/b]\n"
+                "The folder that holds your music, for example ~/Music. hints reads the tags of "
+                "your files. It never changes them."
+            )
+            yield Input(value=self._folder, placeholder="e.g. /home/you/Music", id="setup-folder")
+            yield Static(LASTFM_HELP, classes="setup-help")
+            yield Input(value=self._key, placeholder="32-character API key", id="setup-key")
+            yield Static("", id="setup-error")
+            with Horizontal(classes="row"):
+                yield Button("Save", id="setup-save", variant="primary")
+                yield Button("Skip for now", id="setup-skip")
+        yield Footer()
+
+    def action_skip(self) -> None:
+        settings.save_settings({"setup_done": True})
+        self.dismiss(False)
+
+    @on(Button.Pressed, "#setup-skip")
+    def _skip(self) -> None:
+        self.action_skip()
+
+    @on(Button.Pressed, "#setup-save")
+    def _save(self) -> None:
+        folder = self.query_one("#setup-folder", Input).value.strip()
+        key = self.query_one("#setup-key", Input).value.strip()
+        problems = settings.validate_setup(folder, key)
+        if problems:
+            self.query_one("#setup-error", Static).update("\n".join(problems))
+            return
+        settings.save_settings({
+            "music_folder": str(Path(folder).expanduser()) if folder else None,
+            "lastfm_api_key": key or None,
+            "setup_done": True,
+        })
+        self.dismiss(True)
 
 
 class MusicApp(App):
@@ -29,9 +91,10 @@ class MusicApp(App):
         ("q", "quit", "Quit"),
     ]
 
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, force_setup: bool = False) -> None:
         super().__init__()
         self.cfg = cfg
+        self.force_setup = force_setup
         self._rec_ids: list[int] = []
 
     def compose(self) -> ComposeResult:
@@ -43,7 +106,7 @@ class MusicApp(App):
                 yield DataTable(id="library-table", cursor_type="row", zebra_stripes=True)
             with TabPane("Scan folder", id="scan"):
                 with Horizontal(classes="row"):
-                    yield Input(placeholder="Music folder, e.g. ~/Music", id="scan-path")
+                    yield Input(value=self.cfg.music_folder or "", placeholder="Music folder, e.g. ~/Music", id="scan-path")
                     yield Button("Scan", id="scan-btn", variant="primary")
             with TabPane("Import profile", id="import"):
                 with Horizontal(classes="row"):
@@ -56,10 +119,21 @@ class MusicApp(App):
         self.query_one("#recs-table", DataTable).add_columns("ID", "Artist", "Score", "Because you have")
         self.query_one("#library-table", DataTable).add_columns("Artist", "Tracks", "Albums", "Genres")
         self._reload()
-        if not self.cfg.lastfm_api_key:
-            self._log("LASTFM_API_KEY is not set: refresh is disabled (add it to .env).")
+        if self.force_setup or not settings.load_settings().get("setup_done"):
+            self.push_screen(SetupScreen(self.cfg.music_folder or "", self.cfg.lastfm_api_key or ""), self._after_setup)
+        elif not self.cfg.lastfm_api_key:
+            self._log("No Last.fm key yet: refresh is off. Run `hints setup` to add one.")
         else:
             self._log(f"Database: {self.cfg.database_path}")
+
+    def _after_setup(self, saved: bool) -> None:
+        self.cfg = load_config()
+        self.query_one("#scan-path", Input).value = self.cfg.music_folder or ""
+        self._reload()
+        if saved:
+            self._log("Setup saved. Scan your folder in the Scan tab, then press r to refresh.")
+        else:
+            self._log("Setup skipped. Run `hints setup` any time to add your folder and key.")
 
     # --- helpers -----------------------------------------------------------
 
@@ -157,5 +231,5 @@ class MusicApp(App):
         self.call_from_thread(self._finish_job, message)
 
 
-def run_ui(cfg: Config) -> None:
-    MusicApp(cfg).run()
+def run_ui(cfg: Config, force_setup: bool = False) -> None:
+    MusicApp(cfg, force_setup=force_setup).run()

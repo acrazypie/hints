@@ -33,6 +33,15 @@ def profile():
     ]
 
 
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path, monkeypatch):
+    """Tests never read the user's saved settings, environment or project .env."""
+    monkeypatch.setenv("HINTS_SETTINGS", str(tmp_path / "settings.json"))
+    monkeypatch.delenv("LASTFM_API_KEY", raising=False)
+    monkeypatch.delenv("DATABASE_PATH", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def db_path(tmp_path):
     return str(tmp_path / "test.db")
