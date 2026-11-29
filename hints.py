@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Command-line entry point for the music discovery tools.
+
+Examples:
+    hints scan ~/Music          # write profile.json and load it into the database
+    hints refresh               # rebuild recommendations (needs LASTFM_API_KEY)
+    hints recs                  # list new recommendations
+    hints like 12               # tell the recommender you like artist #12
+    hints ui                    # open the terminal GUI
+    hints serve                 # run the optional web app on http://127.0.0.1:8000
+"""
+
+from __future__ import annotations
+
+import argparse
+import sqlite3
+import sys
+from pathlib import Path
+
+try:
+    from app import db, scanner, service
+    from app.config import load_config
+except ModuleNotFoundError as exc:
+    sys.exit(
+        f"error: missing Python package '{exc.name}'. Activate the virtualenv and run:\n"
+        "  pip install -r requirements.txt"
+    )
+
+
+def print_table(headers: list[str], rows: list[list[str]]) -> None:
+    if not rows:
+        print("(none)")
+        return
+    widths = [max(len(str(v)) for v in col) for col in zip(headers, *rows)]
+    fmt = "  ".join(f"{{:<{w}}}" for w in widths)
+    print(fmt.format(*headers))
+    print(fmt.format(*("-" * w for w in widths)))
+    for row in rows:
+        print(fmt.format(*(str(v) for v in row)))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hints", description="Music discovery: scan tags, get recommendations."
+    )
+    parser.add_argument(
+        "--db", metavar="PATH", help="SQLite database (default: $DATABASE_PATH or /data/app.db)"
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("scan", help="scan a music folder and write profile.json")
+    p.add_argument("folder", help="music folder to scan (searched recursively)")
+    p.add_argument("-o", "--output", default="profile.json", help="profile file to write")
+    p.add_argument("--no-import", action="store_true", help="do not load the result into the database")
+
+    p = sub.add_parser("import", help="load a profile.json into the database (replaces the library)")
+    p.add_argument("profile", nargs="?", default="profile.json")
+
+    p = sub.add_parser("library", help="list library artists")
+    p.add_argument("--limit", type=int, default=50)
+
+    sub.add_parser("refresh", help="rebuild recommendations from Last.fm")
+
+    p = sub.add_parser("recs", help="list recommendations")
+    p.add_argument("--status", choices=db.STATUSES, default="new")
+    p.add_argument("--limit", type=int, default=50)
+
+    p = sub.add_parser("like", help="mark a recommendation as liked")
+    p.add_argument("id", type=int)
+
+    p = sub.add_parser("dismiss", help="dismiss a recommendation (never shown again)")
+    p.add_argument("id", type=int)
+
+    p = sub.add_parser("playlist", help="recommended playlists and export")
+    psub = p.add_subparsers(dest="playlist_command", required=True)
+
+    c = psub.add_parser("create", help="save your top recommendations as a playlist")
+    c.add_argument("name")
+    c.add_argument("--from", dest="source", choices=["recommendations"], default="recommendations")
+    c.add_argument("--limit", type=int, default=25)
+
+    psub.add_parser("list", help="list saved playlists")
+
+    s = psub.add_parser("show", help="show a playlist")
+    s.add_argument("name")
+
+    e = psub.add_parser("export", help="export a playlist as M3U, CSV or JSON")
+    e.add_argument("name")
+    e.add_argument("--format", choices=["m3u", "csv", "json"], default="m3u")
+    e.add_argument("-o", "--output", help="file to write (default: NAME.<format>)")
+    e.add_argument("--replace-from", help="rewrite the start of each M3U path, e.g. /music/")
+    e.add_argument("--replace-to", help="... to this, e.g. /storage/emulated/0/Music/")
+
+    p = sub.add_parser("serve", help="run the web app (development server)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+
+    sub.add_parser("ui", help="open the terminal GUI")
+    return parser
+
+
+def cmd_scan(args, cfg) -> None:
+    root = Path(args.folder).expanduser()
+    if not root.is_dir():
+        raise ValueError(f"not a folder: {root}")
+    print(f"Scanning {root} ...")
+    profile, skipped, tracks = scanner.scan_folder(root)
+    scanner.write_profile(Path(args.output), profile)
+    print(f"{len(profile)} artists saved to {args.output} ({skipped} files skipped)")
+    if not args.no_import:
+        with db.connection(cfg.database_path) as conn:
+            counts = db.replace_library(conn, profile)
+            db.replace_tracks(conn, tracks)
+        print(f"Loaded {counts['artists']} artists and {len(tracks)} tracks into {cfg.database_path}")
+
+
+def cmd_import(args, cfg) -> None:
+    with db.connection(cfg.database_path) as conn:
+        counts = service.import_profile(conn, args.profile)
+    print(f"Imported {counts['artists']} artists ({counts['tracks']} tracks) into {cfg.database_path}")
+
+
+def cmd_library(args, cfg) -> None:
+    with db.connection(cfg.database_path) as conn:
+        artists = db.library_artists(conn)
+    print(f"{len(artists)} artists in library")
+    rows = [
+        [a["name"], a["tracks"], len(a["albums"]), ", ".join(a["genres"][:3])]
+        for a in artists[: args.limit]
+    ]
+    print_table(["ARTIST", "TRACKS", "ALBUMS", "GENRES"], rows)
+
+
+def cmd_refresh(args, cfg) -> None:
+    client = None
+    if cfg.lastfm_api_key:
+        from app.lastfm import LastFMClient
+
+        client = LastFMClient(cfg.lastfm_api_key)
+
+    def progress(i: int, total: int, name: str) -> None:
+        print(f"[{i}/{total}] {name}", file=sys.stderr)
+
+    with db.connection(cfg.database_path) as conn:
+        result = service.refresh(conn, client, cfg, progress=progress)
+    print(
+        f"Refreshed: {result['sources']} sources, {result['candidates']} candidates, "
+        f"{result['new']} new recommendations"
+    )
+
+
+def cmd_recs(args, cfg) -> None:
+    with db.connection(cfg.database_path) as conn:
+        recs = db.list_recommendations(conn, args.status)
+    rows = [
+        [r["id"], r["name"], f"{r['score']:.2f}", ", ".join(r["reasons"][:3])]
+        for r in recs[: args.limit]
+    ]
+    print_table(["ID", "ARTIST", "SCORE", "BECAUSE YOU HAVE"], rows)
+
+
+def _set_status(cfg, rec_id: int, status: str) -> None:
+    with db.connection(cfg.database_path) as conn:
+        if not db.set_status(conn, rec_id, status):
+            raise ValueError(f"no recommendation with id {rec_id}")
+    print(f"Recommendation {rec_id} marked {status}")
+
+
+def cmd_like(args, cfg) -> None:
+    _set_status(cfg, args.id, "liked")
+
+
+def cmd_dismiss(args, cfg) -> None:
+    _set_status(cfg, args.id, "dismissed")
+
+
+def cmd_serve(args, cfg) -> None:
+    from app import create_app
+
+    app = create_app(cfg)
+    print(f"Web app on http://{args.host}:{args.port} (Ctrl+C to stop)")
+    app.run(host=args.host, port=args.port, debug=False)
+
+
+def cmd_playlist(args, cfg) -> None:
+    sub = args.playlist_command
+    if sub == "create":
+        with db.connection(cfg.database_path) as conn:
+            result = service.create_recommended_playlist(conn, args.name, args.limit)
+        print(f"Saved playlist {result['name']!r} with {result['items']} recommended artists")
+    elif sub == "list":
+        with db.connection(cfg.database_path) as conn:
+            rows = db.list_playlists(conn)
+        print_table(["NAME", "SOURCE", "ARTISTS", "CREATED"],
+                    [[r["name"], r["source"], r["items"], r["created_at"]] for r in rows])
+    elif sub == "show":
+        with db.connection(cfg.database_path) as conn:
+            playlist = db.get_playlist(conn, args.name)
+            if playlist is None:
+                raise ValueError(f"no playlist named {args.name!r}")
+            owned = {i["key"]: len(db.tracks_for_artist(conn, i["key"])) for i in playlist["items"]}
+        print_table(["#", "ARTIST", "SCORE", "OWNED TRACKS"],
+                    [[n, i["name"], "" if i["score"] is None else f"{i['score']:.2f}", owned[i["key"]]]
+                     for n, i in enumerate(playlist["items"], start=1)])
+    elif sub == "export":
+        with db.connection(cfg.database_path) as conn:
+            text, stats = service.export_playlist(conn, args.name, args.format, args.replace_from, args.replace_to)
+        output = Path(args.output or f"{args.name}.{args.format}")
+        output.write_text(text, encoding="utf-8")
+        summary = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in stats.items())
+        print(f"Wrote {output} ({summary})")
+
+
+def cmd_ui(args, cfg) -> None:
+    from app.tui import run_ui
+
+    run_ui(cfg)
+
+
+COMMANDS = {
+    "scan": cmd_scan,
+    "import": cmd_import,
+    "library": cmd_library,
+    "refresh": cmd_refresh,
+    "recs": cmd_recs,
+    "like": cmd_like,
+    "dismiss": cmd_dismiss,
+    "playlist": cmd_playlist,
+    "serve": cmd_serve,
+    "ui": cmd_ui,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    cfg = load_config(database_path=args.db)
+    try:
+        COMMANDS[args.command](args, cfg)
+    except (service.ServiceError, ValueError, OSError, sqlite3.Error) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except ModuleNotFoundError as exc:
+        print(
+            f"error: missing Python package '{exc.name}'. Activate the virtualenv and run:\n"
+            "  pip install -r requirements.txt",
+            file=sys.stderr,
+        )
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

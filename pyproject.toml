@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hints"
+version = "0.1.0"
+description = "Music discovery from your local files, with Last.fm similar artists"
+requires-python = ">=3.12"
+dependencies = [
+    "requests>=2.31",
+    "mutagen>=1.47",
+    "textual>=0.80",
+    "flask>=3.0",
+    "gunicorn>=22.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+hints = "hints:main"
+
+[tool.setuptools]
+py-modules = ["hints"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["templates/*.html", "static/*"]

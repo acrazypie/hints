@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="toolbar">
+  <button id="refresh" type="button"{% if not has_key %} disabled{% endif %}>Refresh recommendations</button>
+  <span id="status" role="status"></span>
+</section>
+
+{% if not has_key %}
+  <p class="warn">LASTFM_API_KEY is not set, so refresh is disabled.</p>
+{% endif %}
+
+{% if recs %}
+<ul class="recs">
+  {% for r in recs %}
+  <li class="rec" data-id="{{ r.id }}">
+    <div class="info">
+      <strong>{{ r.name }}</strong>
+      <span class="score">{{ "%.2f"|format(r.score) }}</span>
+      {% if r.reasons %}
+      <p class="because">because you have {{ r.reasons[:5]|join(", ") }}</p>
+      {% endif %}
+    </div>
+    <div class="actions">
+      <button type="button" data-action="like" data-id="{{ r.id }}">Like</button>
+      <button type="button" data-action="dismiss" data-id="{{ r.id }}">Dismiss</button>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+  <p>No recommendations yet. <a href="{{ url_for('main.upload_page') }}">Upload a profile.json</a>, then press refresh.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Upload profile · Music Discovery{% endblock %}
+{% block content %}
+<h1>Upload profile.json</h1>
+<p>Create the file with <code>hints scan ~/Music</code>, then upload it here.
+Uploading replaces the current library.</p>
+
+<form id="upload-form" enctype="multipart/form-data">
+  <input type="file" name="file" accept=".json,application/json" required>
+  <button type="submit">Upload</button>
+</form>
+<p id="status" role="status"></p>
+{% endblock %}
