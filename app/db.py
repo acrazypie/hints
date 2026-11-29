@@ -341,6 +341,16 @@ def create_playlist(conn: sqlite3.Connection, name: str, source: str, items: lis
     return playlist_id
 
 
+def delete_playlist(conn: sqlite3.Connection, name: str) -> bool:
+    """Remove a saved playlist and its artists. Returns False if there was no such playlist."""
+    row = conn.execute("SELECT id FROM playlist WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        return False
+    conn.execute("DELETE FROM playlist_item WHERE playlist_id = ?", (row["id"],))
+    conn.execute("DELETE FROM playlist WHERE id = ?", (row["id"],))
+    return True
+
+
 def list_playlists(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         "SELECT p.name, p.source, p.created_at, COUNT(i.position) AS items FROM playlist p "

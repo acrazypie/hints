@@ -83,15 +83,36 @@ def refresh(
     }
 
 
-def create_recommended_playlist(conn, name: str, limit: int = 25) -> dict:
-    """Save your top current recommendations (new or liked) as a named playlist."""
-    recs = db.list_recommendations(conn, "new") + db.list_recommendations(conn, "liked")
+PLAYLIST_SOURCES = {"recommendations", "liked"}
+
+
+def create_recommended_playlist(conn, name: str, limit: int = 25, source: str = "recommendations") -> dict:
+    """Save a named playlist.
+
+    source "recommendations": your top new or liked recommendations.
+    source "liked": only the artists you liked (all of them, best score first, up to `limit`).
+    """
+    if source not in PLAYLIST_SOURCES:
+        raise ServiceError(f"unknown source {source!r}; choose recommendations or liked")
+    if source == "liked":
+        recs = db.list_recommendations(conn, "liked")
+    else:
+        recs = db.list_recommendations(conn, "new") + db.list_recommendations(conn, "liked")
     recs.sort(key=lambda r: -r["score"])
     items = [{"key": r["key"], "name": r["name"], "score": r["score"]} for r in recs[:limit]]
     if not items:
-        raise ServiceError("no recommendations yet: run refresh first")
-    db.create_playlist(conn, name, "recommendations", items)
+        message = "you have not liked any artists yet" if source == "liked" else "no recommendations yet: run refresh first"
+        raise ServiceError(message)
+    try:
+        db.create_playlist(conn, name, source, items)
+    except ValueError as exc:
+        raise ServiceError(str(exc)) from exc
     return {"name": name, "items": len(items)}
+
+
+def remove_playlist(conn, name: str) -> None:
+    if not db.delete_playlist(conn, name):
+        raise ServiceError(f"no playlist named {name!r}")
 
 
 def export_playlist(conn, name: str, fmt: str, replace_from: str | None = None, replace_to: str | None = None) -> tuple[str, dict]:

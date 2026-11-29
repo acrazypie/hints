@@ -8,7 +8,7 @@ from pathlib import Path
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
-from textual.screen import Screen
+from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, DataTable, Footer, Header, Input, Select, Static, TabbedContent, TabPane
 
 from . import db, plugins, scanner, service, settings
@@ -86,6 +86,34 @@ class SetupScreen(Screen):
         self.dismiss(True)
 
 
+class ConfirmScreen(ModalScreen[bool]):
+    """A yes/no question. Dismisses with True for yes, False for no."""
+
+    BINDINGS = [("escape", "answer(False)", "No")]
+
+    def __init__(self, question: str) -> None:
+        super().__init__()
+        self._question = question
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(id="confirm"):
+            yield Static(self._question)
+            with Horizontal(classes="row"):
+                yield Button("Yes, delete", id="confirm-yes", variant="error")
+                yield Button("No", id="confirm-no", variant="primary")
+
+    def action_answer(self, value: bool) -> None:
+        self.dismiss(value)
+
+    @on(Button.Pressed, "#confirm-yes")
+    def _yes(self) -> None:
+        self.dismiss(True)
+
+    @on(Button.Pressed, "#confirm-no")
+    def _no(self) -> None:
+        self.dismiss(False)
+
+
 class MusicApp(App):
     TITLE = "hints"
     CSS = """
@@ -131,10 +159,12 @@ class MusicApp(App):
             with TabPane("Playlists", id="playlists"):
                 with Horizontal(classes="row"):
                     yield Input(placeholder="New playlist name", id="pl-name")
-                    yield Button("Create from recommendations", id="pl-create", variant="primary")
+                    yield Button("From recommendations", id="pl-create", variant="primary")
+                    yield Button("From liked artists", id="pl-create-liked")
                 yield DataTable(id="pl-table", cursor_type="row", zebra_stripes=True)
                 with Horizontal(classes="row"):
                     yield Button("Show artists", id="pl-show")
+                    yield Button("Remove", id="pl-remove", variant="error")
                     yield Select([(f.upper(), f) for f in EXPORT_FORMATS], value="m3u", allow_blank=False, id="pl-format")
                     yield Input(placeholder="Output file (optional)", id="pl-output")
                     yield Button("Export", id="pl-export", variant="primary")
@@ -339,17 +369,45 @@ class MusicApp(App):
 
     @on(Button.Pressed, "#pl-create")
     def _create_playlist(self) -> None:
+        self._create_from("recommendations")
+
+    @on(Button.Pressed, "#pl-create-liked")
+    def _create_liked_playlist(self) -> None:
+        self._create_from("liked")
+
+    def _create_from(self, source: str) -> None:
         name = self.query_one("#pl-name", Input).value.strip()
         if not name:
             self._log("Type a name for the playlist first.")
             return
         try:
             with db.connection(self.cfg.database_path) as conn:
-                result = service.create_recommended_playlist(conn, name)
+                result = service.create_recommended_playlist(conn, name, source=source)
             self.query_one("#pl-name", Input).value = ""
-            self._finish_job(f"Saved playlist {result['name']!r} with {result['items']} recommended artists.")
+            kind = "liked artists" if source == "liked" else "recommended artists"
+            self._finish_job(f"Saved playlist {result['name']!r} with {result['items']} {kind}.")
         except Exception as exc:
             self._log(f"Could not create the playlist: {exc}")
+
+    @on(Button.Pressed, "#pl-remove")
+    def _remove_playlist(self) -> None:
+        name = self._selected_playlist()
+        if not name:
+            return
+
+        def answer(confirmed: bool) -> None:
+            if not confirmed:
+                self._log("Kept the playlist.")
+                return
+            try:
+                with db.connection(self.cfg.database_path) as conn:
+                    service.remove_playlist(conn, name)
+                self.query_one("#pl-items", DataTable).clear()
+                self._finish_job(f"Removed playlist {name!r}.")
+            except Exception as exc:
+                self._log(f"Could not remove the playlist: {exc}")
+
+        self.push_screen(ConfirmScreen(f"Delete the playlist “{name}”? This cannot be undone."), answer)
 
     @on(Button.Pressed, "#pl-show")
     def _show_playlist(self) -> None:

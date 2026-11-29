@@ -74,12 +74,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("playlist", help="recommended playlists and export")
     psub = p.add_subparsers(dest="playlist_command", required=True)
 
-    c = psub.add_parser("create", help="save your top recommendations as a playlist")
+    c = psub.add_parser("create", help="save recommendations or liked artists as a playlist")
     c.add_argument("name")
-    c.add_argument("--from", dest="source", choices=["recommendations"], default="recommendations")
+    c.add_argument("--from", dest="source", choices=["recommendations", "liked"], default="recommendations",
+                   help="recommendations (new and liked) or liked (only the artists you liked)")
     c.add_argument("--limit", type=int, default=25)
 
     psub.add_parser("list", help="list saved playlists")
+
+    r = psub.add_parser("remove", help="delete a saved playlist (asks first unless --yes)")
+    r.add_argument("name")
+    r.add_argument("--yes", action="store_true", help="delete without asking")
 
     s = psub.add_parser("show", help="show a playlist")
     s.add_argument("name")
@@ -194,8 +199,20 @@ def cmd_playlist(args, cfg) -> None:
     sub = args.playlist_command
     if sub == "create":
         with db.connection(cfg.database_path) as conn:
-            result = service.create_recommended_playlist(conn, args.name, args.limit)
-        print(f"Saved playlist {result['name']!r} with {result['items']} recommended artists")
+            result = service.create_recommended_playlist(conn, args.name, args.limit, args.source)
+        kind = "liked artists" if args.source == "liked" else "recommended artists"
+        print(f"Saved playlist {result['name']!r} with {result['items']} {kind}")
+    elif sub == "remove":
+        if not args.yes:
+            if not sys.stdin.isatty():
+                raise ValueError("refusing to delete without confirmation; add --yes")
+            answer = input(f"Delete the playlist {args.name!r}? [y/N] ").strip().lower()
+            if answer not in ("y", "yes"):
+                print("Kept the playlist.")
+                return
+        with db.connection(cfg.database_path) as conn:
+            service.remove_playlist(conn, args.name)
+        print(f"Removed playlist {args.name!r}")
     elif sub == "list":
         with db.connection(cfg.database_path) as conn:
             rows = db.list_playlists(conn)

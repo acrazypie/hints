@@ -5,10 +5,15 @@ recommendations change.
 
 ```bash
 hints playlist create Discover --limit 25
+hints playlist create Loved --from liked
 hints playlist list
 hints playlist show Discover
 hints playlist export Discover --format m3u
+hints playlist remove Loved
 ```
+
+`--from liked` makes a playlist of only the artists you liked. `remove` deletes the playlist and
+its artists, and asks before it does.
 
 ## Export formats
 
