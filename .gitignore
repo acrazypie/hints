@@ -9,3 +9,6 @@ __pycache__/
 build/
 dist/
 downloader/
+
+# Personal spec: never tracked
+Music Discovery – Flask App Spec.md
