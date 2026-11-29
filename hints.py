@@ -97,6 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("ui", help="open the terminal app (the default)")
     sub.add_parser("setup", help="set your music folder and Last.fm key")
+    # Optional local extensions (folders with a hints_plugin.py). See app/plugins.py.
+    from app import plugins
+
+    COMMANDS.update(plugins.register_cli(sub))
     return parser
 
 
