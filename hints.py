@@ -5,6 +5,8 @@ Examples:
     hints scan ~/Music          # write profile.json and load it into the database
     hints refresh               # rebuild recommendations (needs LASTFM_API_KEY)
     hints recs                  # list new recommendations
+    hints recs --json           # the same, as JSON for scripts
+    hints export Discover       # write Discover.m3u (or --format csv|json)
     hints like 12               # tell the recommender you like artist #12
     hints ui                    # open the terminal GUI
     hints serve                 # run the optional web app on http://127.0.0.1:8000
@@ -13,6 +15,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -39,6 +42,26 @@ def print_table(headers: list[str], rows: list[list[str]]) -> None:
         print(fmt.format(*(str(v) for v in row)))
 
 
+def emit_list(args, headers: list[str], rows: list[list[str]], records: list[dict]) -> None:
+    """Print a table, or a JSON array when --json is given (for scripts and other tools)."""
+    if getattr(args, "json", False):
+        print(json.dumps(records, ensure_ascii=False, indent=2))
+    else:
+        print_table(headers, rows)
+
+
+def add_json_flag(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
+
+
+def add_export_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("name", help="saved playlist to export")
+    parser.add_argument("--format", choices=["m3u", "csv", "json"], default="m3u")
+    parser.add_argument("-o", "--output", help="file to write (default: NAME.<format>)")
+    parser.add_argument("--replace-from", help="rewrite the start of each M3U path, e.g. /music/")
+    parser.add_argument("--replace-to", help="... to this, e.g. /storage/emulated/0/Music/")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hints", description="hints: music recommendations from the files you own."
@@ -58,12 +81,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("library", help="list library artists")
     p.add_argument("--limit", type=int, default=50)
+    add_json_flag(p)
 
     sub.add_parser("refresh", help="rebuild recommendations from Last.fm")
 
     p = sub.add_parser("recs", help="list recommendations")
     p.add_argument("--status", choices=db.STATUSES, default="new")
     p.add_argument("--limit", type=int, default=50)
+    add_json_flag(p)
 
     p = sub.add_parser("like", help="mark a recommendation as liked")
     p.add_argument("id", type=int)
@@ -80,7 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="recommendations (new and liked) or liked (only the artists you liked)")
     c.add_argument("--limit", type=int, default=25)
 
-    psub.add_parser("list", help="list saved playlists")
+    pl = psub.add_parser("list", help="list saved playlists")
+    add_json_flag(pl)
 
     r = psub.add_parser("remove", help="delete a saved playlist (asks first unless --yes)")
     r.add_argument("name")
@@ -88,13 +114,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = psub.add_parser("show", help="show a playlist")
     s.add_argument("name")
+    add_json_flag(s)
 
-    e = psub.add_parser("export", help="export a playlist as M3U, CSV or JSON")
-    e.add_argument("name")
-    e.add_argument("--format", choices=["m3u", "csv", "json"], default="m3u")
-    e.add_argument("-o", "--output", help="file to write (default: NAME.<format>)")
-    e.add_argument("--replace-from", help="rewrite the start of each M3U path, e.g. /music/")
-    e.add_argument("--replace-to", help="... to this, e.g. /storage/emulated/0/Music/")
+    add_export_args(psub.add_parser("export", help="export a playlist as M3U, CSV or JSON"))
+
+    add_export_args(sub.add_parser("export", help="export a saved playlist as M3U, CSV or JSON (same as `playlist export`)"))
 
     p = sub.add_parser("serve", help="run the web app (development server)")
     p.add_argument("--host", default="127.0.0.1")
@@ -136,12 +160,18 @@ def cmd_import(args, cfg) -> None:
 def cmd_library(args, cfg) -> None:
     with db.connection(cfg.database_path) as conn:
         artists = db.library_artists(conn)
-    print(f"{len(artists)} artists in library")
+    shown = artists[: args.limit]
+    if not getattr(args, "json", False):
+        print(f"{len(artists)} artists in library")
     rows = [
         [a["name"], a["tracks"], len(a["albums"]), ", ".join(a["genres"][:3])]
-        for a in artists[: args.limit]
+        for a in shown
     ]
-    print_table(["ARTIST", "TRACKS", "ALBUMS", "GENRES"], rows)
+    records = [
+        {"artist": a["name"], "tracks": a["tracks"], "albums": len(a["albums"]), "genres": a["genres"]}
+        for a in shown
+    ]
+    emit_list(args, ["ARTIST", "TRACKS", "ALBUMS", "GENRES"], rows, records)
 
 
 def cmd_refresh(args, cfg) -> None:
@@ -165,11 +195,16 @@ def cmd_refresh(args, cfg) -> None:
 def cmd_recs(args, cfg) -> None:
     with db.connection(cfg.database_path) as conn:
         recs = db.list_recommendations(conn, args.status)
+    shown = recs[: args.limit]
     rows = [
         [r["id"], r["name"], f"{r['score']:.2f}", ", ".join(r["reasons"][:3])]
-        for r in recs[: args.limit]
+        for r in shown
     ]
-    print_table(["ID", "ARTIST", "SCORE", "BECAUSE YOU HAVE"], rows)
+    records = [
+        {"id": r["id"], "artist": r["name"], "score": r["score"], "reasons": r["reasons"]}
+        for r in shown
+    ]
+    emit_list(args, ["ID", "ARTIST", "SCORE", "BECAUSE YOU HAVE"], rows, records)
 
 
 def _set_status(cfg, rec_id: int, status: str) -> None:
@@ -216,24 +251,31 @@ def cmd_playlist(args, cfg) -> None:
     elif sub == "list":
         with db.connection(cfg.database_path) as conn:
             rows = db.list_playlists(conn)
-        print_table(["NAME", "SOURCE", "ARTISTS", "CREATED"],
-                    [[r["name"], r["source"], r["items"], r["created_at"]] for r in rows])
+        emit_list(args, ["NAME", "SOURCE", "ARTISTS", "CREATED"],
+                  [[r["name"], r["source"], r["items"], r["created_at"]] for r in rows],
+                  [{"name": r["name"], "source": r["source"], "artists": r["items"], "created_at": r["created_at"]} for r in rows])
     elif sub == "show":
         with db.connection(cfg.database_path) as conn:
             playlist = db.get_playlist(conn, args.name)
             if playlist is None:
                 raise ValueError(f"no playlist named {args.name!r}")
             owned = {i["key"]: len(db.tracks_for_artist(conn, i["key"])) for i in playlist["items"]}
-        print_table(["#", "ARTIST", "SCORE", "OWNED TRACKS"],
-                    [[n, i["name"], "" if i["score"] is None else f"{i['score']:.2f}", owned[i["key"]]]
-                     for n, i in enumerate(playlist["items"], start=1)])
+        emit_list(args, ["#", "ARTIST", "SCORE", "OWNED TRACKS"],
+                  [[n, i["name"], "" if i["score"] is None else f"{i['score']:.2f}", owned[i["key"]]]
+                   for n, i in enumerate(playlist["items"], start=1)],
+                  [{"rank": n, "artist": i["name"], "score": i["score"], "owned_tracks": owned[i["key"]]}
+                   for n, i in enumerate(playlist["items"], start=1)])
     elif sub == "export":
-        with db.connection(cfg.database_path) as conn:
-            text, stats = service.export_playlist(conn, args.name, args.format, args.replace_from, args.replace_to)
-        output = Path(args.output or f"{args.name}.{args.format}")
-        output.write_text(text, encoding="utf-8")
-        summary = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in stats.items())
-        print(f"Wrote {output} ({summary})")
+        cmd_export(args, cfg)
+
+
+def cmd_export(args, cfg) -> None:
+    with db.connection(cfg.database_path) as conn:
+        text, stats = service.export_playlist(conn, args.name, args.format, args.replace_from, args.replace_to)
+    output = Path(args.output or f"{args.name}.{args.format}")
+    output.write_text(text, encoding="utf-8")
+    summary = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in stats.items())
+    print(f"Wrote {output} ({summary})")
 
 
 def cmd_ui(args, cfg) -> None:
@@ -257,6 +299,7 @@ COMMANDS = {
     "like": cmd_like,
     "dismiss": cmd_dismiss,
     "playlist": cmd_playlist,
+    "export": cmd_export,
     "serve": cmd_serve,
     "ui": cmd_ui,
     "setup": cmd_setup,

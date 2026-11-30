@@ -60,3 +60,38 @@ def test_tui_starts_and_shows_recommendations(db_path, profile):
     asyncio.run(scenario())
     with db.connection(db_path) as conn:
         assert [r["name"] for r in db.list_recommendations(conn, "liked")] == ["Massive Attack"]
+
+
+def test_cli_json_output_and_export(tmp_path, profile, db_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    profile_file = tmp_path / "profile.json"
+    profile_file.write_text(json.dumps(profile), encoding="utf-8")
+    assert main(["--db", db_path, "import", str(profile_file)]) == 0
+    with db.connection(db_path) as conn:
+        db.save_recommendations(
+            conn, [{"key": "thom yorke", "name": "Thom Yorke", "score": 1.0, "reasons": ["Radiohead"]}]
+        )
+    capsys.readouterr()
+
+    assert main(["--db", db_path, "recs", "--json"]) == 0
+    records = json.loads(capsys.readouterr().out)
+    assert records[0]["artist"] == "Thom Yorke"
+    assert records[0]["score"] == 1.0
+    assert records[0]["reasons"] == ["Radiohead"]
+
+    assert main(["--db", db_path, "library", "--json"]) == 0
+    library = json.loads(capsys.readouterr().out)
+    assert any(item["artist"] == "Radiohead" for item in library)
+
+    assert main(["--db", db_path, "playlist", "create", "Discover"]) == 0
+    capsys.readouterr()
+    assert main(["--db", db_path, "playlist", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["name"] == "Discover"
+    assert main(["--db", db_path, "playlist", "show", "Discover", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["rank"] == 1
+
+    assert main(["--db", db_path, "export", "Discover"]) == 0
+    assert (tmp_path / "Discover.m3u").exists()
+    assert main(["--db", db_path, "export", "Discover", "--format", "csv", "-o", "out.csv"]) == 0
+    assert (tmp_path / "out.csv").exists()
+    assert main(["--db", db_path, "export", "Missing"]) == 1
